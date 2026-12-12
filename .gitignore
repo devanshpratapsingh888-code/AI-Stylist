@@ -10,4 +10,5 @@ backend/fitsense.db
 backend/uploads/
 backend/*.log
 backend/*.txt
+!backend/requirements.txt
 backend/test.jpg
