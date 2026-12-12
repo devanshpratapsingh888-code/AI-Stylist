@@ -21,7 +21,6 @@ import {
 } from '../components/ui';
 import { getWardrobe, deleteItem, updateItemTags } from '../api/wardrobe';
 import { resolveImageUrl } from '../api/stylist';
-import { TEST_USER_ID } from '../constants';
 import { useToast } from '../context/ToastContext';
 import {
   formatGarmentTitle,
@@ -76,7 +75,7 @@ export default function MyWardrobe() {
     try {
       // Fetch full wardrobe so category filter counts always reflect the whole closet
       // and non-canonical categories like "Tshirt" are counted under Tops.
-      const data = await getWardrobe(TEST_USER_ID, '', 100, 0);
+      const data = await getWardrobe('', 100, 0);
       setItems(Array.isArray(data) ? data : []);
     } catch (err) {
       setError(err.message || 'Could not load your wardrobe.');

@@ -1,8 +1,9 @@
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import FileResponse
 import os
 from typing import Optional
 from app.models.catalog import CatalogListResponse, KaggleImportRequest, CatalogClearRequest
+from app.services.auth_service import require_admin
 from app.services.catalog_service import (
     query_catalog, import_kaggle_dataset, seed_catalog_if_empty,
     get_total_catalog_count, get_dataset_images_dir, clear_catalog, restore_seed_catalog,
@@ -71,7 +72,7 @@ def get_catalog_items(
     return CatalogListResponse(**res)
 
 @router.post("/import-kaggle")
-def import_kaggle(req: KaggleImportRequest):
+def import_kaggle(req: KaggleImportRequest, _: dict = Depends(require_admin)):
     """
     Imports items from a local Kaggle Fashion Product Images dataset styles.csv.
     """
@@ -97,7 +98,7 @@ def import_kaggle(req: KaggleImportRequest):
         )
 
 @router.post("/seed")
-def seed_catalog(force: bool = False):
+def seed_catalog(force: bool = False, _: dict = Depends(require_admin)):
     """
     Ensures the curated demo catalog is populated. Use force=true to replace the catalog with seed items.
     """
@@ -109,7 +110,7 @@ def seed_catalog(force: bool = False):
 
 
 @router.post("/clear")
-def clear_catalog_items(body: CatalogClearRequest):
+def clear_catalog_items(body: CatalogClearRequest, _: dict = Depends(require_admin)):
     """
     Deletes all catalog items. Auto-seed is disabled until demo catalog is restored or Kaggle import runs.
     """

@@ -1,6 +1,7 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from app.models.recommend import RecommendRequest, RecommendationResponse
 from app.db.database import get_db
+from app.services.auth_service import get_current_user
 from app.services.ml_pipeline import compute_compatibility
 from app.services.personalization_service import get_personalized_weight_adjustment
 import uuid
@@ -9,21 +10,22 @@ import json
 router = APIRouter(tags=["Recommendations"])
 
 @router.post("/recommend", response_model=RecommendationResponse)
-def recommend_outfit(req: RecommendRequest):
-    if not req.user_id.strip():
-        raise HTTPException(status_code=400, detail="user_id cannot be empty")
-        
+def recommend_outfit(req: RecommendRequest, current_user: dict = Depends(get_current_user)):
+    user_id = current_user["id"]
+
     try:
         with get_db() as db:
-            cur = db.execute("SELECT * FROM wardrobe_items WHERE id = ? AND user_id = ?", (str(req.base_item_id), req.user_id))
+            cur = db.execute("SELECT * FROM wardrobe_items WHERE id = ?", (str(req.base_item_id),))
             row = cur.fetchone()
             if not row:
                 raise HTTPException(status_code=404, detail="Base item not found")
+            if row["user_id"] != user_id:
+                raise HTTPException(status_code=403, detail="Access denied.")
             base_item = dict(row)
             base_item["style_tags"] = json.loads(base_item["style_tags"]) if base_item["style_tags"] else []
             base_item["embedding"] = json.loads(base_item["embedding"]) if base_item["embedding"] else []
-            
-            cur = db.execute("SELECT * FROM wardrobe_items WHERE user_id = ? AND id != ?", (req.user_id, str(req.base_item_id)))
+
+            cur = db.execute("SELECT * FROM wardrobe_items WHERE user_id = ? AND id != ?", (user_id, str(req.base_item_id)))
             candidate_rows = cur.fetchall()
             candidate_items = []
             for r in candidate_rows:
@@ -50,7 +52,7 @@ def recommend_outfit(req: RecommendRequest):
             message="Not enough varied wardrobe items to make a recommendation. Try uploading more items in different categories!"
         )
         
-    personalization_weights = get_personalized_weight_adjustment(req.user_id)
+    personalization_weights = get_personalized_weight_adjustment(user_id)
         
     scored_items = []
     for candidate in candidates:
@@ -89,7 +91,7 @@ def recommend_outfit(req: RecommendRequest):
                     INSERT INTO outfit_suggestions (id, user_id, base_item_id, recommended_item_ids)
                     VALUES (?, ?, ?, ?)
                     """,
-                    (str(s_id), req.user_id, str(req.base_item_id), json.dumps([str(item["id"])]))
+                    (str(s_id), user_id, str(req.base_item_id), json.dumps([str(item["id"])]))
                 )
             db.commit()
     except Exception:

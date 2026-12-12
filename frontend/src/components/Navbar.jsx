@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   Sparkles,
   Shirt,
@@ -10,8 +10,11 @@ import {
   Menu,
   X,
   AlertTriangle,
+  LogIn,
+  LogOut,
 } from 'lucide-react';
 import { useSavedLooks } from '../context/SavedLooksContext';
+import { useAuth } from '../context/AuthContext';
 import { API_BASE_URL } from '../constants';
 
 const NAV_ITEMS = [
@@ -25,9 +28,16 @@ const NAV_ITEMS = [
 
 export default function Navbar() {
   const location = useLocation();
+  const navigate = useNavigate();
   const { savedLooks } = useSavedLooks();
+  const { isAuthenticated, user, logout } = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [apiError, setApiError] = useState(false);
+
+  const handleLogout = async () => {
+    await logout();
+    navigate('/login');
+  };
 
   useEffect(() => {
     setMobileMenuOpen(false);
@@ -128,6 +138,30 @@ export default function Navbar() {
               </div>
             )}
 
+            {isAuthenticated ? (
+              <div className="hidden lg:flex items-center gap-2">
+                <span className="text-xs text-ink-muted max-w-[140px] truncate" title={user?.email}>
+                  {user?.email}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="min-h-[44px] px-3 py-2 rounded-[8px] border border-border bg-surface text-sm font-medium text-ink hover:bg-surface-muted inline-flex items-center gap-1.5 transition-colors"
+                >
+                  <LogOut className="w-4 h-4 text-ink-muted" />
+                  <span>Log out</span>
+                </button>
+              </div>
+            ) : (
+              <Link
+                to="/login"
+                className="hidden lg:inline-flex min-h-[44px] px-3.5 py-2 rounded-[8px] border border-border bg-surface text-sm font-medium text-ink hover:bg-surface-muted items-center gap-1.5 transition-colors"
+              >
+                <LogIn className="w-4 h-4 text-ink-muted" />
+                <span>Sign in</span>
+              </Link>
+            )}
+
             <button
               type="button"
               onClick={() => setMobileMenuOpen((v) => !v)}
@@ -181,6 +215,30 @@ export default function Navbar() {
               </Link>
             );
           })}
+
+          <div className="pt-2 mt-2 border-t border-border">
+            {isAuthenticated ? (
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="w-full min-h-[44px] px-3 py-2 rounded-[8px] text-sm font-medium text-ink hover:bg-surface-muted flex items-center justify-between transition-colors"
+              >
+                <span className="flex items-center gap-3">
+                  <LogOut className="w-4 h-4 text-ink-muted" />
+                  <span>Log out</span>
+                </span>
+                <span className="text-xs text-ink-muted truncate max-w-[160px]">{user?.email}</span>
+              </button>
+            ) : (
+              <Link
+                to="/login"
+                className="min-h-[44px] px-3 py-2 rounded-[8px] text-sm font-medium text-ink hover:bg-surface-muted flex items-center gap-3 transition-colors"
+              >
+                <LogIn className="w-4 h-4 text-ink-muted" />
+                <span>Sign in</span>
+              </Link>
+            )}
+          </div>
         </nav>
       )}
     </header>

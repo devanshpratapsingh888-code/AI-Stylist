@@ -1,4 +1,5 @@
 import { API_BASE_URL } from '../constants';
+import { authFetch } from './client';
 
 export function resolveImageUrl(url) {
   if (!url) return 'https://images.unsplash.com/photo-1523381210434-271e8be1f52b?auto=format&fit=crop&w=600&q=80';
@@ -117,7 +118,7 @@ export async function importKaggleDataset(
   maxItems = 500,
   replaceExisting = false,
 ) {
-  const response = await fetch(`${API_BASE_URL}/catalog/import-kaggle`, {
+  const response = await authFetch(`${API_BASE_URL}/catalog/import-kaggle`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -137,7 +138,7 @@ export async function importKaggleDataset(
 }
 
 export async function clearCatalog() {
-  const response = await fetch(`${API_BASE_URL}/catalog/clear`, {
+  const response = await authFetch(`${API_BASE_URL}/catalog/clear`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ confirm: true }),
@@ -152,7 +153,7 @@ export async function clearCatalog() {
 }
 
 export async function restoreDemoCatalog() {
-  const response = await fetch(`${API_BASE_URL}/catalog/seed?force=true`, {
+  const response = await authFetch(`${API_BASE_URL}/catalog/seed?force=true`, {
     method: 'POST',
   });
 

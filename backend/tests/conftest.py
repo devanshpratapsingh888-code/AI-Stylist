@@ -3,12 +3,14 @@ import sys
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 
 BACKEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if BACKEND_DIR not in sys.path:
     sys.path.insert(0, BACKEND_DIR)
 
 from app.db import database
+from app.main import app
 from app.routers import wardrobe_router
 from app.services import ml_pipeline
 
@@ -34,7 +36,7 @@ def temp_uploads(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 @pytest.fixture()
 def mock_clip(monkeypatch: pytest.MonkeyPatch):
     """Mock CLIP model loading and inference so no weights are downloaded or loaded."""
-    dummy_embedding = [0.0] * 512
+    dummy_embedding = [0.1] * 512
     dummy_tags = {"category": "top", "style_tags": ["casual"]}
 
     monkeypatch.setattr(ml_pipeline, "load_model", lambda: (object(), object()))
@@ -51,4 +53,15 @@ def mock_clip(monkeypatch: pytest.MonkeyPatch):
         "embedding": dummy_embedding,
         "tags": dummy_tags,
         "color": "blue",
+    }
+
+
+def register_user(client: TestClient, email: str, password: str = "secret123") -> dict:
+    res = client.post("/auth/register", json={"email": email, "password": password})
+    assert res.status_code == 201, res.text
+    data = res.json()
+    return {
+        "user": data["user"],
+        "token": data["access_token"],
+        "headers": {"Authorization": f"Bearer {data['access_token']}"},
     }

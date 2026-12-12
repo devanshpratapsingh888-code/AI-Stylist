@@ -1,4 +1,4 @@
-from fastapi import APIRouter, UploadFile, File, Form, HTTPException, status, Request
+from fastapi import APIRouter, Depends, UploadFile, File, HTTPException, status, Request
 from typing import Optional
 from pydantic import UUID4
 import uuid
@@ -9,6 +9,7 @@ import os
 import json
 import re
 
+from app.services.auth_service import get_current_user
 from app.services.ml_pipeline import generate_embedding, tag_image, extract_dominant_color, MLProcessingError
 from app.db.database import get_db
 from app.models.wardrobe import WardrobeItemResponse
@@ -39,10 +40,10 @@ def _validate_user_id(user_id: str) -> str:
 @router.post("/upload", response_model=WardrobeItemResponse, status_code=status.HTTP_201_CREATED)
 async def upload_wardrobe_item(
     request: Request,
-    user_id: str = Form(...),
-    file: UploadFile = File(...)
+    file: UploadFile = File(...),
+    current_user: dict = Depends(get_current_user),
 ):
-    user_id = _validate_user_id(user_id)
+    user_id = _validate_user_id(current_user["id"])
 
     if file.content_type not in ALLOWED_CONTENT_TYPES:
         raise HTTPException(status_code=400, detail="Invalid file type. Only JPEG, PNG, and WebP are allowed.")
@@ -135,17 +136,21 @@ async def upload_wardrobe_item(
                 pass
         raise HTTPException(status_code=500, detail=f"Database insert failed: {str(e)}")
 
-@router.get("/{user_id}", response_model=list[WardrobeItemResponse])
-def get_wardrobe(user_id: str, category: Optional[str] = None, limit: int = 50, offset: int = 0):
+def _fetch_user_wardrobe(user_id: str, category: Optional[str] = None, limit: int = 50, offset: int = 0) -> list[dict]:
     user_id = _validate_user_id(user_id)
-
     try:
         with get_db() as db:
             if category:
-                cur = db.execute("SELECT * FROM wardrobe_items WHERE user_id = ? AND category = ? LIMIT ? OFFSET ?", (user_id, category, limit, offset))
+                cur = db.execute(
+                    "SELECT * FROM wardrobe_items WHERE user_id = ? AND category = ? LIMIT ? OFFSET ?",
+                    (user_id, category, limit, offset),
+                )
             else:
-                cur = db.execute("SELECT * FROM wardrobe_items WHERE user_id = ? LIMIT ? OFFSET ?", (user_id, limit, offset))
-                
+                cur = db.execute(
+                    "SELECT * FROM wardrobe_items WHERE user_id = ? LIMIT ? OFFSET ?",
+                    (user_id, limit, offset),
+                )
+
             rows = cur.fetchall()
             items = []
             for r in rows:
@@ -157,15 +162,45 @@ def get_wardrobe(user_id: str, category: Optional[str] = None, limit: int = 50, 
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to fetch wardrobe: {str(e)}")
 
+
+@router.get("", response_model=list[WardrobeItemResponse])
+def get_my_wardrobe(
+    category: Optional[str] = None,
+    limit: int = 50,
+    offset: int = 0,
+    current_user: dict = Depends(get_current_user),
+):
+    return _fetch_user_wardrobe(current_user["id"], category=category, limit=limit, offset=offset)
+
+
+@router.get("/{user_id}", response_model=list[WardrobeItemResponse])
+def get_wardrobe(
+    user_id: str,
+    category: Optional[str] = None,
+    limit: int = 50,
+    offset: int = 0,
+    current_user: dict = Depends(get_current_user),
+):
+    user_id = _validate_user_id(user_id)
+    if user_id != current_user["id"]:
+        raise HTTPException(status_code=403, detail="Access denied.")
+    return _fetch_user_wardrobe(current_user["id"], category=category, limit=limit, offset=offset)
+
+
 @router.delete("/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_wardrobe_item(item_id: UUID4):
+def delete_wardrobe_item(item_id: UUID4, current_user: dict = Depends(get_current_user)):
     try:
         with get_db() as db:
-            cur = db.execute("SELECT image_url FROM wardrobe_items WHERE id = ?", (str(item_id),))
+            cur = db.execute(
+                "SELECT user_id, image_url FROM wardrobe_items WHERE id = ?",
+                (str(item_id),),
+            )
             row = cur.fetchone()
             if not row:
                 raise HTTPException(status_code=404, detail="Item not found")
-            
+            if row["user_id"] != current_user["id"]:
+                raise HTTPException(status_code=403, detail="Access denied.")
+
             image_url = row["image_url"]
             # Extract local path from URL
             parts = image_url.split("/")
@@ -174,7 +209,10 @@ def delete_wardrobe_item(item_id: UUID4):
             user_id = _validate_user_id(parts[-2])
             file_path = resolve_safe_path(UPLOADS_DIR, user_id, filename)
 
-            db.execute("DELETE FROM wardrobe_items WHERE id = ?", (str(item_id),))
+            db.execute(
+                "DELETE FROM wardrobe_items WHERE id = ? AND user_id = ?",
+                (str(item_id), current_user["id"]),
+            )
             db.commit()
 
             if file_path.is_file():
@@ -194,7 +232,11 @@ class WardrobeItemUpdate(BaseModel):
     style_tags: Optional[list[str]] = None
 
 @router.patch("/{item_id}", response_model=WardrobeItemResponse)
-def update_wardrobe_item(item_id: UUID4, update_data: WardrobeItemUpdate):
+def update_wardrobe_item(
+    item_id: UUID4,
+    update_data: WardrobeItemUpdate,
+    current_user: dict = Depends(get_current_user),
+):
     update_dict = {k: v for k, v in update_data.model_dump().items() if v is not None}
     if not update_dict:
         raise HTTPException(status_code=400, detail="No fields to update")
@@ -207,14 +249,21 @@ def update_wardrobe_item(item_id: UUID4, update_data: WardrobeItemUpdate):
         else:
             values.append(v)
     values.append(str(item_id))
+    values.append(current_user["id"])
     
     try:
         with get_db() as db:
-            cur = db.execute(f"UPDATE wardrobe_items SET {set_clause} WHERE id = ?", values)
-            db.commit()
-            
-            if cur.rowcount == 0:
+            owner_row = db.execute(
+                "SELECT user_id FROM wardrobe_items WHERE id = ?",
+                (str(item_id),),
+            ).fetchone()
+            if not owner_row:
                 raise HTTPException(status_code=404, detail="Item not found")
+            if owner_row["user_id"] != current_user["id"]:
+                raise HTTPException(status_code=403, detail="Access denied.")
+
+            db.execute(f"UPDATE wardrobe_items SET {set_clause} WHERE id = ? AND user_id = ?", values)
+            db.commit()
                 
             cur = db.execute("SELECT * FROM wardrobe_items WHERE id = ?", (str(item_id),))
             row = cur.fetchone()

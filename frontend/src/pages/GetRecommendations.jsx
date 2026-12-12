@@ -22,7 +22,6 @@ import {
 import { getWardrobe } from '../api/wardrobe';
 import { getRecommendations, submitFeedback } from '../api/recommend';
 import { resolveImageUrl } from '../api/stylist';
-import { TEST_USER_ID } from '../constants';
 import { useToast } from '../context/ToastContext';
 import { useSavedLooks } from '../context/SavedLooksContext';
 import { OCCASIONS } from '../data/occasions';
@@ -138,7 +137,7 @@ export default function GetRecommendations() {
       const matcherTag = occasionObj ? occasionObj.matcherTag : '';
 
       try {
-        const data = await getRecommendations(TEST_USER_ID, baseId, matcherTag);
+        const data = await getRecommendations(baseId, matcherTag);
         setRecommendations(data);
       } catch (err) {
         const msg = err.message || 'Could not generate outfit pairings.';
@@ -155,7 +154,7 @@ export default function GetRecommendations() {
     setLoading(true);
     setWardrobeError(null);
     try {
-      const items = await getWardrobe(TEST_USER_ID, '', 100, 0);
+      const items = await getWardrobe('', 100, 0);
       const list = Array.isArray(items) ? items : [];
       setWardrobe(list);
 
@@ -195,7 +194,7 @@ export default function GetRecommendations() {
 
   const handleFeedback = async (recItemId, liked, suggestionId) => {
     try {
-      await submitFeedback(TEST_USER_ID, suggestionId, liked);
+      await submitFeedback(suggestionId, liked);
       setFeedbackState((prev) => ({
         ...prev,
         [recItemId]: liked ? 'liked' : 'disliked',

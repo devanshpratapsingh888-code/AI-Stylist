@@ -12,7 +12,6 @@ import PageHeader from '../components/PageHeader';
 import { Button, UploadZone } from '../components/ui';
 import { uploadItem, updateItemTags, deleteItem } from '../api/wardrobe';
 import { resolveImageUrl } from '../api/stylist';
-import { TEST_USER_ID } from '../constants';
 import { useToast } from '../context/ToastContext';
 import {
   formatGarmentTitle,
@@ -136,7 +135,7 @@ export default function UploadItem() {
     setError(null);
     try {
       const compressed = await compressImage(file);
-      const data = await uploadItem(TEST_USER_ID, compressed);
+      const data = await uploadItem(compressed);
       setResult(data);
       setEditCategory(normalizeGarmentCategory(data.category));
       setEditColor(data.color || '');

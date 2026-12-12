@@ -3,7 +3,7 @@ from typing import List, Optional
 from .wardrobe import WardrobeItemResponse
 
 class RecommendRequest(BaseModel):
-    user_id: str
+    user_id: Optional[str] = None
     base_item_id: UUID4
     occasion_tag: Optional[str] = None
 

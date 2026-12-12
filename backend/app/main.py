@@ -4,6 +4,7 @@ from fastapi.staticfiles import StaticFiles
 import os
 
 # Import routers
+from app.routers import auth_router
 from app.routers import wardrobe_router
 from app.routers import recommend_router
 from app.routers import feedback_router
@@ -31,16 +32,24 @@ def startup_event():
         logger.warning(f"Model pre-loading will defer to first request: {e}")
 
 
-# Configure CORS so the React frontend can talk to the FastAPI backend
+# Configure CORS from ALLOWED_ORIGINS (comma-separated)
+DEFAULT_ALLOWED_ORIGINS = "http://localhost:5173,http://127.0.0.1:5173"
+ALLOWED_ORIGINS = [
+    origin.strip()
+    for origin in os.getenv("ALLOWED_ORIGINS", DEFAULT_ALLOWED_ORIGINS).split(",")
+    if origin.strip()
+]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # Allows all origins (restrict in production!)
-    allow_credentials=True,
-    allow_methods=["*"],  # Allows all methods
-    allow_headers=["*"],  # Allows all headers
+    allow_origins=ALLOWED_ORIGINS,
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Content-Type", "Accept", "Authorization"],
 )
 
 # Include the routers to bind the endpoints to the application
+app.include_router(auth_router.router)
 app.include_router(stylist_router.router)
 app.include_router(catalog_router.router)
 app.include_router(wardrobe_router.router)

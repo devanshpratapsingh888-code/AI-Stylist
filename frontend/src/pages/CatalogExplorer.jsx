@@ -30,6 +30,7 @@ import {
   resolveImageUrl,
 } from '../api/stylist';
 import { useToast } from '../context/ToastContext';
+import { useAuth } from '../context/AuthContext';
 import {
   formatGarmentTitle,
   formatSentenceCase,
@@ -328,12 +329,15 @@ export default function CatalogExplorer() {
     }
   };
 
+  const { isAdmin } = useAuth();
+
   return (
     <div className="page-shell">
       <PageHeader
         title="Catalog"
         description={`Browse ${totalInDb.toLocaleString()} indexed garments powering AI Stylist outfits.`}
         action={
+          isAdmin ? (
           <div ref={adminMenuRef} className="relative">
             <Button
               variant="secondary"
@@ -396,6 +400,7 @@ export default function CatalogExplorer() {
               </div>
             )}
           </div>
+          ) : null
         }
       />
 
