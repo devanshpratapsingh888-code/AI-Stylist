@@ -1,4 +1,3 @@
-import React from 'react';
 
 /**
  * Shared EmptyState component with editorial serif heading, concise description, and action slot.

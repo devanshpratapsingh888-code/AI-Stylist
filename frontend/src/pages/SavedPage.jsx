@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Bookmark, Trash2, Sparkles, Share2, Eye } from 'lucide-react';
 import PageHeader from '../components/PageHeader';

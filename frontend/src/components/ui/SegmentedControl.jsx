@@ -1,4 +1,3 @@
-import React from 'react';
 
 /**
  * Shared SegmentedControl with 8px radius, 44px touch targets, and radiogroup accessibility.

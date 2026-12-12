@@ -1,4 +1,3 @@
-import React from 'react';
 
 /**
  * Standard left-aligned page header used across all routes.

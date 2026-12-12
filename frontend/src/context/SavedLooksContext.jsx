@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { useToast } from './ToastContext';
 
 const SavedLooksContext = createContext(null);
@@ -112,6 +112,7 @@ export const SavedLooksProvider = ({ children }) => {
   );
 };
 
+// eslint-disable-next-line react-refresh/only-export-components
 export const useSavedLooks = () => {
   const context = useContext(SavedLooksContext);
   if (!context) {
