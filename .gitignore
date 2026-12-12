@@ -1,0 +1,13 @@
+.env
+__pycache__/
+*.pyc
+venv/
+node_modules/
+dist/
+.DS_Store
+.mypy_cache/
+backend/fitsense.db
+backend/uploads/
+backend/*.log
+backend/*.txt
+backend/test.jpg

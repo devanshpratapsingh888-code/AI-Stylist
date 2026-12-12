@@ -1,0 +1,105 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    font-size: 16px;
+  }
+
+  body {
+    @apply antialiased bg-canvas text-ink font-sans text-sm;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  ::selection {
+    @apply bg-primary text-surface;
+  }
+
+  h1, h2, h3 {
+    @apply font-serif text-ink tracking-tight;
+  }
+
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-primary;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@layer components {
+  .app-canvas {
+    @apply min-h-screen bg-canvas text-ink;
+  }
+
+  .app-container {
+    @apply max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8;
+  }
+
+  .page-shell {
+    @apply max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6;
+  }
+
+  .surface-card {
+    @apply bg-surface rounded-[14px] border border-border shadow-card;
+  }
+
+  .input-field {
+    @apply w-full min-h-[44px] px-3 py-2 rounded-[8px] text-sm text-ink bg-surface border border-border
+      placeholder:text-ink-muted
+      focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-colors;
+  }
+
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2 rounded-[8px] text-sm font-medium
+      bg-primary text-surface hover:bg-primary-hover transition-colors
+      disabled:bg-surface-muted disabled:text-ink-muted disabled:border disabled:border-border disabled:cursor-not-allowed;
+  }
+
+  .btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2 rounded-[8px] text-sm font-medium
+      bg-surface text-ink border border-border hover:bg-surface-muted transition-colors
+      disabled:opacity-60 disabled:cursor-not-allowed;
+  }
+
+  .btn-ghost {
+    @apply inline-flex items-center justify-center gap-2 min-h-[44px] px-3 py-2 rounded-[8px] text-sm font-medium
+      text-ink-muted hover:text-ink hover:bg-surface-muted transition-colors;
+  }
+
+  .btn-disabled {
+    @apply inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2 rounded-[8px] text-sm font-medium
+      bg-surface-muted text-ink-muted border border-border cursor-not-allowed;
+  }
+
+  .filter-pill-active {
+    @apply bg-primary text-surface border border-primary;
+  }
+
+  .filter-pill-idle {
+    @apply bg-surface text-ink border border-border hover:bg-surface-muted;
+  }
+
+  .alert-error {
+    @apply flex items-start gap-3 p-4 rounded-[14px] text-sm bg-danger-soft border border-danger-border text-danger;
+  }
+
+  .modal-backdrop {
+    @apply fixed inset-0 z-50 flex items-center justify-center p-4 bg-ink/40;
+  }
+
+  .product-card {
+    @apply bg-surface rounded-[14px] border border-border shadow-card overflow-hidden
+      transition-colors hover:border-border-strong;
+  }
+}
