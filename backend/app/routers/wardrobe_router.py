@@ -7,18 +7,34 @@ import io
 import asyncio
 import os
 import json
+import re
 
 from app.services.ml_pipeline import generate_embedding, tag_image, extract_dominant_color, MLProcessingError
 from app.db.database import get_db
 from app.models.wardrobe import WardrobeItemResponse
+from app.utils.path_safety import resolve_safe_path, validate_single_filename
 from pydantic import BaseModel
 
 router = APIRouter(prefix="/wardrobe", tags=["Wardrobe"])
 
 MAX_FILE_SIZE = 5 * 1024 * 1024  # 5 MB limit
+MAX_IMAGE_PIXELS = 25_000_000
+Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
 ALLOWED_CONTENT_TYPES = ["image/jpeg", "image/png", "image/webp"]
+FORMAT_TO_EXT = {"JPEG": "jpg", "PNG": "png", "WEBP": "webp"}
+USER_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 UPLOADS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "uploads", "wardrobe-images")
 os.makedirs(UPLOADS_DIR, exist_ok=True)
+
+
+def _validate_user_id(user_id: str) -> str:
+    if not USER_ID_PATTERN.fullmatch(user_id or ""):
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid user_id. Must be 1-64 characters matching [A-Za-z0-9_-].",
+        )
+    return user_id
+
 
 @router.post("/upload", response_model=WardrobeItemResponse, status_code=status.HTTP_201_CREATED)
 async def upload_wardrobe_item(
@@ -26,25 +42,35 @@ async def upload_wardrobe_item(
     user_id: str = Form(...),
     file: UploadFile = File(...)
 ):
-    if not user_id.strip():
-        raise HTTPException(status_code=400, detail="user_id cannot be empty")
-        
+    user_id = _validate_user_id(user_id)
+
     if file.content_type not in ALLOWED_CONTENT_TYPES:
         raise HTTPException(status_code=400, detail="Invalid file type. Only JPEG, PNG, and WebP are allowed.")
-        
+
     # Validate file size
     content = await file.read()
     if len(content) > MAX_FILE_SIZE:
         raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="File too large. Max size is 5MB.")
-        
-    # Read Image via PIL
+
+    # Read Image via PIL and derive extension from detected format
     try:
         image = Image.open(io.BytesIO(content))
+        if image.width * image.height > MAX_IMAGE_PIXELS:
+            raise HTTPException(status_code=400, detail="Image exceeds maximum allowed pixel count.")
+        detected_format = (image.format or "").upper()
+        file_ext = FORMAT_TO_EXT.get(detected_format)
+        if not file_ext:
+            raise HTTPException(status_code=400, detail="Unsupported image format. Only JPEG, PNG, and WebP are allowed.")
+        image.load()
         if image.mode != "RGB":
             image = image.convert("RGB")
+    except HTTPException:
+        raise
+    except Image.DecompressionBombError:
+        raise HTTPException(status_code=400, detail="Image exceeds maximum allowed pixel count.")
     except Exception:
         raise HTTPException(status_code=400, detail="Uploaded file is not a valid image.")
-        
+
     # Execute ML Pipeline asynchronously to prevent blocking the event loop
     try:
         embedding = await asyncio.to_thread(generate_embedding, image)
@@ -52,15 +78,14 @@ async def upload_wardrobe_item(
         dominant_color = await asyncio.to_thread(extract_dominant_color, image)
     except MLProcessingError as e:
         raise HTTPException(status_code=500, detail=f"ML processing failed: {str(e)}")
-        
-    # 1. Upload to Local Storage
-    file_ext = file.filename.split(".")[-1] if "." in file.filename else "jpg"
+
+    # 1. Upload to Local Storage using Pillow-detected extension and resolved safe paths
     unique_id = str(uuid.uuid4())
     unique_filename = f"{unique_id}.{file_ext}"
-    
-    user_dir = os.path.join(UPLOADS_DIR, user_id)
-    os.makedirs(user_dir, exist_ok=True)
-    file_path = os.path.join(user_dir, unique_filename)
+
+    user_dir = resolve_safe_path(UPLOADS_DIR, user_id)
+    user_dir.mkdir(parents=True, exist_ok=True)
+    file_path = str(resolve_safe_path(user_dir, unique_filename))
     
     try:
         with open(file_path, "wb") as f:
@@ -112,9 +137,8 @@ async def upload_wardrobe_item(
 
 @router.get("/{user_id}", response_model=list[WardrobeItemResponse])
 def get_wardrobe(user_id: str, category: Optional[str] = None, limit: int = 50, offset: int = 0):
-    if not user_id.strip():
-        raise HTTPException(status_code=400, detail="user_id cannot be empty")
-        
+    user_id = _validate_user_id(user_id)
+
     try:
         with get_db() as db:
             if category:
@@ -146,15 +170,15 @@ def delete_wardrobe_item(item_id: UUID4):
             # Extract local path from URL
             parts = image_url.split("/")
             # parts will be ... /uploads/wardrobe-images/{user_id}/{filename}
-            filename = parts[-1]
-            user_id = parts[-2]
-            
+            filename = validate_single_filename(parts[-1])
+            user_id = _validate_user_id(parts[-2])
+            file_path = resolve_safe_path(UPLOADS_DIR, user_id, filename)
+
             db.execute("DELETE FROM wardrobe_items WHERE id = ?", (str(item_id),))
             db.commit()
-            
-            file_path = os.path.join(UPLOADS_DIR, user_id, filename)
-            if os.path.exists(file_path):
-                os.remove(file_path)
+
+            if file_path.is_file():
+                file_path.unlink()
     except HTTPException:
         raise
     except Exception as e:

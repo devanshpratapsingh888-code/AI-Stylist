@@ -7,6 +7,7 @@ from app.services.catalog_service import (
     query_catalog, import_kaggle_dataset, seed_catalog_if_empty,
     get_total_catalog_count, get_dataset_images_dir, clear_catalog, restore_seed_catalog,
 )
+from app.utils.path_safety import resolve_safe_path, validate_single_filename
 
 router = APIRouter(prefix="/catalog", tags=["Fashion Catalog"])
 
@@ -15,30 +16,31 @@ def get_catalog_image(filename: str):
     """
     Streams clothing images directly from the local dataset images directory.
     """
+    filename = validate_single_filename(filename)
     if not filename.endswith(".jpg") and not filename.endswith(".png") and not filename.endswith(".webp"):
         filename = f"{filename}.jpg"
 
     # 1. Search in configured dataset directory
     img_dir = get_dataset_images_dir()
     if img_dir:
-        cand_path = os.path.join(img_dir, filename)
-        if os.path.exists(cand_path):
+        cand_path = resolve_safe_path(img_dir, filename)
+        if cand_path.is_file():
             return FileResponse(
-                cand_path,
+                str(cand_path),
                 media_type="image/jpeg",
                 headers={"Cache-Control": "public, max-age=86400"}
             )
 
     # 2. Search in local uploads directory
-    backend_uploads = os.path.join(
+    kaggle_dir = os.path.join(
         os.path.dirname(os.path.dirname(os.path.dirname(__file__))),
         "uploads",
         "kaggle-images",
-        filename
     )
-    if os.path.exists(backend_uploads):
+    backend_uploads = resolve_safe_path(kaggle_dir, filename)
+    if backend_uploads.is_file():
         return FileResponse(
-            backend_uploads,
+            str(backend_uploads),
             media_type="image/jpeg",
             headers={"Cache-Control": "public, max-age=86400"}
         )
