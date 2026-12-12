@@ -6,6 +6,7 @@ import logging
 from typing import List, Dict, Any, Optional
 from app.db.database import get_db
 from app.models.catalog import CatalogItem
+from app.services.sub_categories import normalise_sub_category
 
 logger = logging.getLogger(__name__)
 
@@ -291,8 +292,34 @@ SEED_CATALOG = [
         "price": "$140",
         "image_url": "https://images.unsplash.com/photo-1638247025967-b4e38f787b76?auto=format&fit=crop&w=600&q=80"
     },
+    {
+        "id": "m_sho_05",
+        "name": "Tan Leather Dress Loafers",
+        "gender": "Men",
+        "category": "shoes",
+        "sub_category": "Loafers",
+        "color": "tan",
+        "palette_family": "warm_spring",
+        "season": "All-Season",
+        "usage": "Formal",
+        "price": "$130",
+        "image_url": "https://images.unsplash.com/photo-1614252369475-531eba835eb1?auto=format&fit=crop&w=600&q=80"
+    },
 
     # --- WOMEN: TOPS ---
+    {
+        "id": "w_top_07",
+        "name": "Olive Oversized Cotton Tee",
+        "gender": "Women",
+        "category": "top",
+        "sub_category": "T-Shirt",
+        "color": "olive",
+        "palette_family": "warm_autumn",
+        "season": "All-Season",
+        "usage": "Streetwear",
+        "price": "$36",
+        "image_url": "https://images.unsplash.com/photo-1576566588028-4147f3842f27?auto=format&fit=crop&w=600&q=80"
+    },
     {
         "id": "w_top_01",
         "name": "Warm Terracotta Silk Wrap Blouse",
@@ -547,6 +574,32 @@ SEED_CATALOG = [
         "usage": "Party",
         "price": "$125",
         "image_url": "https://images.unsplash.com/photo-1543163521-1bf539c55dd2?auto=format&fit=crop&w=600&q=80"
+    },
+    {
+        "id": "w_sho_04",
+        "name": "Classic Beige Pointed Court Heels",
+        "gender": "Women",
+        "category": "shoes",
+        "sub_category": "Heels",
+        "color": "beige",
+        "palette_family": "warm_spring",
+        "season": "All-Season",
+        "usage": "Formal",
+        "price": "$110",
+        "image_url": "https://images.unsplash.com/photo-1543163521-1bf539c55dd2?auto=format&fit=crop&w=600&q=80"
+    },
+    {
+        "id": "w_sho_05",
+        "name": "Black Leather Pointed Court Heels",
+        "gender": "Women",
+        "category": "shoes",
+        "sub_category": "Heels",
+        "color": "black",
+        "palette_family": "cool_winter",
+        "season": "All-Season",
+        "usage": "Formal",
+        "price": "$115",
+        "image_url": "https://images.unsplash.com/photo-1543163521-1bf539c55dd2?auto=format&fit=crop&w=600&q=80"
     }
 ]
 
@@ -585,10 +638,31 @@ def restore_seed_catalog() -> int:
     return _insert_seed_catalog()
 
 
+def normalise_existing_catalog_sub_categories() -> int:
+    """
+    Safely normalises sub_category values on existing catalog_items rows in place
+    without deleting any imported or custom items.
+    """
+    updated = 0
+    with get_db() as db:
+        rows = db.execute("SELECT id, category, sub_category FROM catalog_items").fetchall()
+        updates = []
+        for r in rows:
+            norm = normalise_sub_category(r["sub_category"], r["category"])
+            if norm != (r["sub_category"] or ""):
+                updates.append((norm, r["id"]))
+        if updates:
+            db.executemany("UPDATE catalog_items SET sub_category = ? WHERE id = ?", updates)
+            db.commit()
+            updated = len(updates)
+    return updated
+
+
 def _insert_seed_catalog() -> int:
     with get_db() as db:
         logger.info("Seeding catalog with %s items...", len(SEED_CATALOG))
         for item in SEED_CATALOG:
+            norm_sub = normalise_sub_category(item.get("sub_category"), item["category"])
             db.execute("""
                 INSERT OR REPLACE INTO catalog_items 
                 (id, name, gender, category, sub_category, color, palette_family, season, usage, price, image_url)
@@ -598,7 +672,7 @@ def _insert_seed_catalog() -> int:
                 item["name"],
                 item["gender"],
                 item["category"],
-                item.get("sub_category"),
+                norm_sub,
                 item["color"],
                 item.get("palette_family"),
                 item.get("season", "All-Season"),
@@ -613,41 +687,24 @@ def _insert_seed_catalog() -> int:
 
 def seed_catalog_if_empty():
     """
-    Seeds the database with our curated fashion catalog if the table is empty.
+    Seeds the database with our curated fashion catalog if the table is empty,
+    and ensures existing rows have normalised canonical sub_category values.
     """
     with get_db() as db:
         cur = db.execute("SELECT COUNT(*) as count FROM catalog_items")
         row = cur.fetchone()
         if row and row["count"] > 0:
+            migrated = normalise_existing_catalog_sub_categories()
+            if migrated:
+                logger.info(f"Normalised sub_category on {migrated} existing catalog items.")
             logger.info(f"Catalog already contains {row['count']} items.")
             return row["count"]
 
         if _is_catalog_seed_disabled(db):
             logger.info("Catalog empty and auto-seed disabled; skipping seed.")
             return 0
-            
-        logger.info(f"Seeding catalog with {len(SEED_CATALOG)} items...")
-        for item in SEED_CATALOG:
-            db.execute("""
-                INSERT OR REPLACE INTO catalog_items 
-                (id, name, gender, category, sub_category, color, palette_family, season, usage, price, image_url)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """, (
-                item["id"],
-                item["name"],
-                item["gender"],
-                item["category"],
-                item.get("sub_category"),
-                item["color"],
-                item.get("palette_family"),
-                item.get("season", "All-Season"),
-                item.get("usage", "Casual"),
-                item.get("price", "$49"),
-                item["image_url"]
-            ))
-        db.commit()
-        logger.info("Catalog seeded successfully.")
-        return len(SEED_CATALOG)
+
+    return _insert_seed_catalog()
 
 
 def get_dataset_images_dir() -> Optional[str]:
@@ -698,6 +755,17 @@ def fix_imported_kaggle_images():
             )
         db.commit()
 
+REQUIRED_KAGGLE_COLUMNS = {
+    "id",
+    "gender",
+    "masterCategory",
+    "subCategory",
+    "articleType",
+    "baseColour",
+    "productDisplayName",
+}
+
+
 def import_kaggle_dataset(
     styles_csv_path: str,
     images_dir: Optional[str] = None,
@@ -706,23 +774,21 @@ def import_kaggle_dataset(
 ) -> Dict[str, Any]:
     """
     Imports items from Kaggle's Fashion Product Images dataset (styles.csv).
-    Maps categories, colors, and links images into our catalog_items table.
+    Validates path, required CSV columns, image folder, and parsed rows before
+    performing any database writes inside a single atomic transaction.
     """
-    removed_existing = 0
-    if replace_existing:
-        removed_existing = clear_catalog()
-
-    if not os.path.exists(styles_csv_path):
+    if not styles_csv_path or not os.path.isfile(styles_csv_path):
         raise FileNotFoundError(f"Styles CSV not found at: {styles_csv_path}")
 
-    # Auto-detect images directory if not provided or invalid
-    if not images_dir or not os.path.isdir(images_dir):
+    resolved_images_dir = None
+    if images_dir:
+        if not os.path.isdir(images_dir):
+            raise FileNotFoundError(f"Images directory not found at: {images_dir}")
+        resolved_images_dir = images_dir
+    else:
         candidate_dir = os.path.join(os.path.dirname(styles_csv_path), "images")
         if os.path.isdir(candidate_dir):
-            images_dir = candidate_dir
-
-    if images_dir and os.path.isdir(images_dir):
-        set_dataset_images_dir(images_dir)
+            resolved_images_dir = candidate_dir
 
     # Color palette heuristics (derived from garment baseColour, never weather season)
     WARM_COLORS = {
@@ -757,6 +823,15 @@ def import_kaggle_dataset(
 
     with open(styles_csv_path, mode="r", encoding="utf-8", errors="ignore") as f:
         reader = csv.DictReader(f)
+        if not reader.fieldnames:
+            raise ValueError("CSV file is empty or missing a header row.")
+
+        present_cols = {c.strip() for c in reader.fieldnames if c}
+        missing_cols = sorted(REQUIRED_KAGGLE_COLUMNS - present_cols)
+        if missing_cols:
+            raise ValueError(
+                f"CSV is missing required columns: {', '.join(missing_cols)}"
+            )
 
         for row in reader:
             if max_items and imported_count >= max_items:
@@ -783,8 +858,8 @@ def import_kaggle_dataset(
                 continue
 
             # Verify image exists and is non-empty
-            if images_dir:
-                img_path = os.path.join(images_dir, f"{item_id}.jpg")
+            if resolved_images_dir:
+                img_path = os.path.join(resolved_images_dir, f"{item_id}.jpg")
                 if not os.path.isfile(img_path) or os.path.getsize(img_path) < 1024:
                     skipped_count += 1
                     continue
@@ -829,7 +904,7 @@ def import_kaggle_dataset(
                 product_name,
                 gender,
                 cat,
-                article_type or sub_cat,
+                normalise_sub_category(article_type or sub_cat, cat),
                 base_colour,
                 palette_family,
                 season,
@@ -839,17 +914,37 @@ def import_kaggle_dataset(
             ))
             imported_count += 1
 
-    if batch:
-        with get_db() as db:
+    if not batch:
+        raise ValueError("No valid apparel or footwear rows found in the CSV.")
+
+    removed_existing = 0
+    with get_db() as db:
+        try:
+            db.execute("BEGIN")
+            if replace_existing:
+                cur = db.execute("SELECT COUNT(*) as count FROM catalog_items")
+                row = cur.fetchone()
+                removed_existing = int(row["count"]) if row else 0
+                db.execute("DELETE FROM catalog_items")
+
             db.executemany("""
                 INSERT OR REPLACE INTO catalog_items
                 (id, name, gender, category, sub_category, color, palette_family, season, usage, price, image_url)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, batch)
+
             db.execute(
                 "INSERT OR REPLACE INTO app_settings (key, value) VALUES ('catalog_seed_disabled', '1')"
             )
+            if resolved_images_dir:
+                db.execute(
+                    "INSERT OR REPLACE INTO app_settings (key, value) VALUES ('dataset_images_dir', ?)",
+                    (resolved_images_dir,),
+                )
             db.commit()
+        except Exception:
+            db.rollback()
+            raise
 
     return {
         "imported": imported_count,

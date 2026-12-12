@@ -96,7 +96,8 @@ export default function CatalogExplorer() {
   const [csvPath, setCsvPath] = useState('C:\\Users\\ASUS\\Downloads\\archive\\styles.csv');
   const [imagesPath, setImagesPath] = useState('C:\\Users\\ASUS\\Downloads\\archive\\images');
   const [maxImportItems, setMaxImportItems] = useState(500);
-  const [replaceExisting, setReplaceExisting] = useState(true);
+  const [replaceExisting, setReplaceExisting] = useState(false);
+  const [confirmReplaceOpen, setConfirmReplaceOpen] = useState(false);
   const [importLoading, setImportLoading] = useState(false);
   const [importMessage, setImportMessage] = useState(null);
   const [catalogActionLoading, setCatalogActionLoading] = useState(false);
@@ -260,10 +261,7 @@ export default function CatalogExplorer() {
   const startIdx = (safePage - 1) * PAGE_SIZE;
   const pageItems = filteredAndSorted.slice(startIdx, startIdx + PAGE_SIZE);
 
-  const handleKaggleImport = async (e) => {
-    e.preventDefault();
-    if (!csvPath.trim()) return;
-
+  const runKaggleImport = async () => {
     setImportLoading(true);
     setImportMessage(null);
     try {
@@ -286,6 +284,18 @@ export default function CatalogExplorer() {
     } finally {
       setImportLoading(false);
     }
+  };
+
+  const handleKaggleImport = async (e) => {
+    e.preventDefault();
+    if (!csvPath.trim()) return;
+
+    if (replaceExisting && totalInDb > 0) {
+      setConfirmReplaceOpen(true);
+      return;
+    }
+
+    await runKaggleImport();
   };
 
   const handleClearCatalog = async () => {
@@ -765,6 +775,39 @@ export default function CatalogExplorer() {
             </Button>
           </div>
         </form>
+      </Dialog>
+      {/* Confirm Replace Existing Catalog Dialog */}
+      <Dialog
+        open={confirmReplaceOpen}
+        onClose={() => !importLoading && setConfirmReplaceOpen(false)}
+        title="Replace existing catalog?"
+        description={`This will remove all ${totalInDb.toLocaleString()} current items once the new CSV is validated and imported.`}
+        maxWidth="max-w-md"
+        footer={
+          <>
+            <Button
+              variant="secondary"
+              onClick={() => setConfirmReplaceOpen(false)}
+              disabled={importLoading}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              loading={importLoading}
+              onClick={async () => {
+                setConfirmReplaceOpen(false);
+                await runKaggleImport();
+              }}
+            >
+              Replace and import
+            </Button>
+          </>
+        }
+      >
+        <p className="text-sm text-ink-muted leading-relaxed">
+          If the CSV path is invalid or contains no usable items, your existing catalog will remain untouched.
+        </p>
       </Dialog>
     </div>
   );

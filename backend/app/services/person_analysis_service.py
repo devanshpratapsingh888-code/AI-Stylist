@@ -1,4 +1,5 @@
 import logging
+import math
 from typing import Tuple
 import numpy as np
 from PIL import Image
@@ -9,6 +10,22 @@ from app.models.stylist import PersonAnalysisResult, ColorChip
 from app.services.ml_pipeline import load_model, _DEVICE
 
 logger = logging.getLogger(__name__)
+
+# Named heuristic thresholds for skin masking and CIELAB undertone/season classification
+SKIN_MIN_R = 50
+SKIN_MIN_G = 35
+SKIN_MIN_B = 25
+SKIN_MIN_CHROMA_SPREAD = 8
+SKIN_CB_MIN = 77
+SKIN_CB_MAX = 134
+SKIN_CR_MIN = 130
+SKIN_CR_MAX = 175
+MIN_SKIN_PIXELS = 40
+
+COOL_HUE_MAX_DEG = 45.0
+WARM_HUE_MIN_DEG = 56.0
+NEUTRAL_MID_HUE_DEG = 50.5
+LIGHT_SEASON_L_THRESHOLD = 62.0
 
 # Curated palettes for the 4 primary Seasonal Color profiles
 SEASON_PALETTES = {
@@ -127,8 +144,9 @@ def validate_lighting_and_person(image: Image.Image) -> None:
 
 def extract_skin_pixels(image: Image.Image) -> Tuple[np.ndarray, str]:
     """
-    Extracts skin pixels from a portrait or body photo using RGB & YCbCr thresholding.
-    Returns RGB array of skin pixels and dominant skin hex code.
+    Extracts skin pixels from a portrait or body photo using YCbCr chrominance
+    bounds without requiring R > G > B or R - G > 12 (which pre-biases warm tones).
+    Returns RGB array of dominant skin tone and its hex code.
     """
     img = image.convert("RGB")
     img.thumbnail((300, 300))
@@ -141,22 +159,21 @@ def extract_skin_pixels(image: Image.Image) -> Tuple[np.ndarray, str]:
     R, G, B = pixels[:, 0], pixels[:, 1], pixels[:, 2]
 
     rgb_rule = (
-        (R > 60)
-        & (G > 40)
-        & (B > 20)
-        & (np.maximum(np.maximum(R, G), B) - np.minimum(np.minimum(R, G), B) > 15)
-        & (np.abs(R - G) > 12)
-        & (R > G)
-        & (G > B)
+        (R > SKIN_MIN_R)
+        & (G > SKIN_MIN_G)
+        & (B > SKIN_MIN_B)
+        & (np.maximum(np.maximum(R, G), B) - np.minimum(np.minimum(R, G), B) > SKIN_MIN_CHROMA_SPREAD)
+        & (R >= G)
+        & (R >= B)
     )
 
     Cb = 128 - 0.168736 * R - 0.331264 * G + 0.5 * B
     Cr = 128 + 0.5 * R - 0.418688 * G - 0.081312 * B
-    ycbcr_rule = (Cb >= 77) & (Cb <= 130) & (Cr >= 130) & (Cr <= 175)
+    ycbcr_rule = (Cb >= SKIN_CB_MIN) & (Cb <= SKIN_CB_MAX) & (Cr >= SKIN_CR_MIN) & (Cr <= SKIN_CR_MAX)
 
     skin_pixels = pixels[rgb_rule & ycbcr_rule]
 
-    if len(skin_pixels) < 40:
+    if len(skin_pixels) < MIN_SKIN_PIXELS:
         raise ValueError(
             "Could not detect clear skin tones in this photo. Upload a well-lit portrait without heavy filters."
         )
@@ -174,29 +191,55 @@ def extract_skin_pixels(image: Image.Image) -> Tuple[np.ndarray, str]:
     return rgb, hex_code
 
 
+def rgb_to_lab(skin_rgb: np.ndarray) -> Tuple[float, float, float]:
+    """
+    Converts an sRGB [0..255] triplet to CIELAB (L*, a*, b*) under D65 illuminant.
+    """
+    def _linearize(c: float) -> float:
+        v = c / 255.0
+        return v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
+
+    def _f(t: float) -> float:
+        return t ** (1.0 / 3.0) if t > 0.008856 else 7.787 * t + 16.0 / 116.0
+
+    r = _linearize(float(skin_rgb[0]))
+    g = _linearize(float(skin_rgb[1]))
+    b = _linearize(float(skin_rgb[2]))
+
+    x = (0.4124564 * r + 0.3575761 * g + 0.1804375 * b) / 0.95047
+    y = (0.2126729 * r + 0.7151522 * g + 0.0721750 * b) / 1.00000
+    z = (0.0193339 * r + 0.1191920 * g + 0.9503041 * b) / 1.08883
+
+    l_star = 116.0 * _f(y) - 16.0
+    a_star = 500.0 * (_f(x) - _f(y))
+    b_star = 200.0 * (_f(y) - _f(z))
+    return l_star, a_star, b_star
+
+
 def determine_seasonal_profile(skin_rgb: np.ndarray) -> Tuple[str, str, float]:
     """
-    Analyzes skin tone RGB to identify undertone (Warm/Cool/Neutral-Cool) and Season.
+    Heuristic classification of undertone ('Warm', 'Cool', or 'Neutral') and
+    seasonal profile using CIELAB hue angle (atan2(b*, a*)) and lightness (L*).
     """
-    r, g, b = float(skin_rgb[0]), float(skin_rgb[1]), float(skin_rgb[2])
-    luminance = 0.299 * r + 0.587 * g + 0.114 * b
-    warmth_ratio = (r + 0.5 * g) / max(b + 1e-5, 1.0)
-    yellow_factor = g - b
-    red_factor = r - g
+    l_star, a_star, b_star = rgb_to_lab(skin_rgb)
+    hue_angle = math.degrees(math.atan2(b_star, a_star))
+    is_light = l_star >= LIGHT_SEASON_L_THRESHOLD
 
-    is_warm = (warmth_ratio > 1.35) or (yellow_factor > 25)
-
-    if is_warm:
+    if hue_angle > WARM_HUE_MIN_DEG:
         undertone = "Warm"
-        season = "Warm Spring" if luminance > 160 else "Warm Autumn"
+        season = "Warm Spring" if is_light else "Warm Autumn"
+    elif hue_angle < COOL_HUE_MAX_DEG:
+        undertone = "Cool"
+        season = "Cool Summer" if is_light else "Cool Winter"
     else:
-        if warmth_ratio < 1.25 or (red_factor > 35 and yellow_factor < 20):
-            undertone = "Cool"
+        undertone = "Neutral"
+        if hue_angle >= NEUTRAL_MID_HUE_DEG:
+            season = "Warm Spring" if is_light else "Warm Autumn"
         else:
-            undertone = "Neutral-Cool"
-        season = "Cool Summer" if luminance > 155 else "Cool Winter"
+            season = "Cool Summer" if is_light else "Cool Winter"
 
-    confidence = min(0.98, max(0.85, 0.75 + abs(warmth_ratio - 1.3) * 0.15))
+    dist = min(abs(hue_angle - COOL_HUE_MAX_DEG), abs(hue_angle - WARM_HUE_MIN_DEG))
+    confidence = min(0.95, max(0.60, 0.70 + dist * 0.01))
     return undertone, season, round(confidence, 2)
 
 

@@ -4,6 +4,7 @@ from typing import List, Dict, Optional, Set, Tuple
 from app.db.database import get_db
 from app.models.catalog import CatalogItem
 from app.models.stylist import PersonAnalysisResult, CoordinatedOutfit
+from app.services.sub_categories import normalise_sub_category
 
 logger = logging.getLogger(__name__)
 
@@ -62,9 +63,9 @@ def _item_has_avoided_color(item: CatalogItem, season_type: str) -> bool:
 def _matches_occasion(item: CatalogItem, occasion: str) -> bool:
     occ = (occasion or "Casual").lower()
     usage = (item.usage or "").lower()
-    subcat = (item.sub_category or "").lower()
-    name = (item.name or "").lower()
     cat = (item.category or "").lower()
+    subcat = normalise_sub_category(item.sub_category, cat)
+    name = (item.name or "").lower()
 
     # Never mix kids items or ethnic wear into standard Western occasion slots
     if any(k in name for k in ["kids", "boy ", "girl "]):
